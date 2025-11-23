@@ -1,0 +1,1140 @@
+--[[
+    ═══════════════════════════════════════════════════════════════════════════
+    TOGGLES - Universal Modular Scripting Toolkit
+    Roblox Lua Implementation - XENO EXECUTOR OPTIMIZED
+    ═══════════════════════════════════════════════════════════════════════════
+    
+    Features:
+    - Network Invisibility (Server-side)
+    - Noclip
+    - Godmode
+    - ESP with Health Bars
+    - Fly Mode
+    - Character Shrink
+    - Speed Boost (Adjustable)
+    - Aimbot (Right-click to lock)
+    
+    Keybinds:
+    F1 - Invisibility
+    F2 - Noclip
+    F3 - Godmode
+    F4 - ESP
+    F5 - Fly
+    F6 - Shrink Character
+    F7 - Speed Boost
+    F8 - Aimbot
+    F12 - Disable All (Panic)
+    
+    ═══════════════════════════════════════════════════════════════════════════
+]]
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- XENO COMPATIBILITY & SERVICES
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local function getProtectedGui()
+    if gethui then return gethui()
+    elseif get_hidden_gui then return get_hidden_gui()
+    elseif syn and syn.protect_gui then
+        local sg = Instance.new("ScreenGui")
+        syn.protect_gui(sg)
+        sg.Parent = game:GetService("CoreGui")
+        return sg
+    end
+    return game:GetService("CoreGui")
+end
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local LocalPlayer = Players.LocalPlayer
+local Mouse = LocalPlayer:GetMouse()
+local Camera = Workspace.CurrentCamera
+
+local Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+local Humanoid = Character:WaitForChild("Humanoid")
+local RootPart = Character:WaitForChild("HumanoidRootPart")
+
+LocalPlayer.CharacterAdded:Connect(function(char)
+    Character = char
+    Humanoid = char:WaitForChild("Humanoid")
+    RootPart = char:WaitForChild("HumanoidRootPart")
+end)
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- UTILITY FUNCTIONS
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local function notify(title, text, duration)
+    duration = duration or 3
+    game:GetService("StarterGui"):SetCore("SendNotification", {
+        Title = title,
+        Text = text,
+        Duration = duration
+    })
+end
+
+local function log(category, message)
+    print(string.format("[%s] [%s] %s", os.date("%H:%M:%S"), category, message))
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- CORE CAPABILITY SYSTEM
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local Capability = {}
+Capability.__index = Capability
+
+function Capability.new(name)
+    local self = setmetatable({}, Capability)
+    self.name = name
+    self.enabled = false
+    self.supported = true
+    self.lastToggle = 0
+    self.debounceTime = 0.3
+    return self
+end
+
+function Capability:toggle()
+    if not self:supports() then
+        notify("Unsupported", self.name .. " is not available", 2)
+        return false
+    end
+    
+    if tick() - self.lastToggle < self.debounceTime then
+        return false
+    end
+    
+    self.lastToggle = tick()
+    
+    local success, err = pcall(function()
+        if self.enabled then
+            self:disable()
+            self.enabled = false
+        else
+            self:enable()
+            self.enabled = true
+        end
+    end)
+    
+    if not success then
+        warn(string.format("[%s] Toggle failed: %s", self.name, tostring(err)))
+        return false
+    end
+    
+    return true
+end
+
+function Capability:status() return self.enabled end
+function Capability:supports() return self.supported end
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- INVISIBILITY ADAPTER (Network-based)
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local InvisibilityAdapter = setmetatable({}, {__index = Capability})
+InvisibilityAdapter.__index = InvisibilityAdapter
+
+function InvisibilityAdapter.new()
+    local self = setmetatable(Capability.new("Invisibility"), InvisibilityAdapter)
+    self.originalPosition = nil
+    return self
+end
+
+function InvisibilityAdapter:enable()
+    -- Method: Move character underground to avoid network visibility
+    self.originalPosition = RootPart.CFrame
+    
+    -- Teleport far underground
+    RootPart.CFrame = RootPart.CFrame - Vector3.new(0, 500, 0)
+    
+    -- Make invisible locally too
+    for _, part in pairs(Character:GetDescendants()) do
+        if part:IsA("BasePart") or part:IsA("MeshPart") then
+            part.Transparency = 1
+            if part.Name == "Head" then
+                part.Transparency = 1
+                local face = part:FindFirstChildOfClass("Decal")
+                if face then face.Transparency = 1 end
+            end
+        elseif part:IsA("Accessory") then
+            local handle = part:FindFirstChildWhichIsA("BasePart")
+            if handle then handle.Transparency = 1 end
+        end
+    end
+    
+    log("Invisibility", "✓ Network invisibility enabled")
+    notify("Invisibility", "Enabled - Players cannot see you", 2)
+end
+
+function InvisibilityAdapter:disable()
+    if self.originalPosition then
+        RootPart.CFrame = self.originalPosition
+    end
+    
+    for _, part in pairs(Character:GetDescendants()) do
+        if part:IsA("BasePart") or part:IsA("MeshPart") then
+            if part.Name == "Head" then
+                part.Transparency = 0
+                local face = part:FindFirstChildOfClass("Decal")
+                if face then face.Transparency = 0 end
+            elseif part.Name ~= "HumanoidRootPart" then
+                part.Transparency = 0
+            end
+        elseif part:IsA("Accessory") then
+            local handle = part:FindFirstChildWhichIsA("BasePart")
+            if handle then handle.Transparency = 0 end
+        end
+    end
+    
+    log("Invisibility", "✗ Disabled")
+    notify("Invisibility", "Disabled", 2)
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- NOCLIP ADAPTER
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local NoclipAdapter = setmetatable({}, {__index = Capability})
+NoclipAdapter.__index = NoclipAdapter
+
+function NoclipAdapter.new()
+    local self = setmetatable(Capability.new("Noclip"), NoclipAdapter)
+    self.connection = nil
+    return self
+end
+
+function NoclipAdapter:enable()
+    self.connection = RunService.Stepped:Connect(function()
+        for _, part in pairs(Character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = false
+            end
+        end
+    end)
+    
+    log("Noclip", "✓ Enabled")
+    notify("Noclip", "Enabled - Walk through walls", 2)
+end
+
+function NoclipAdapter:disable()
+    if self.connection then
+        self.connection:Disconnect()
+        self.connection = nil
+    end
+    
+    for _, part in pairs(Character:GetDescendants()) do
+        if part:IsA("BasePart") and part.Name ~= "Head" then
+            part.CanCollide = true
+        end
+    end
+    
+    log("Noclip", "✗ Disabled")
+    notify("Noclip", "Disabled", 2)
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- GODMODE ADAPTER
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local GodmodeAdapter = setmetatable({}, {__index = Capability})
+GodmodeAdapter.__index = GodmodeAdapter
+
+function GodmodeAdapter.new()
+    local self = setmetatable(Capability.new("Godmode"), GodmodeAdapter)
+    self.connection = nil
+    return self
+end
+
+function GodmodeAdapter:enable()
+    self.connection = Humanoid.HealthChanged:Connect(function(health)
+        if health < Humanoid.MaxHealth then
+            Humanoid.Health = Humanoid.MaxHealth
+        end
+    end)
+    
+    Humanoid.Health = Humanoid.MaxHealth
+    
+    log("Godmode", "✓ Enabled")
+    notify("Godmode", "Enabled - Invincible", 2)
+end
+
+function GodmodeAdapter:disable()
+    if self.connection then
+        self.connection:Disconnect()
+        self.connection = nil
+    end
+    
+    log("Godmode", "✗ Disabled")
+    notify("Godmode", "Disabled", 2)
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- ESP ADAPTER
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local ESPAdapter = setmetatable({}, {__index = Capability})
+ESPAdapter.__index = ESPAdapter
+
+function ESPAdapter.new()
+    local self = setmetatable(Capability.new("ESP"), ESPAdapter)
+    self.espObjects = {}
+    self.connections = {}
+    self.updateConnection = nil
+    self.maxDistance = 2000
+    return self
+end
+
+function ESPAdapter:createESP(player)
+    if player == LocalPlayer or self.espObjects[player] then return end
+    
+    local character = player.Character
+    if not character then return end
+    
+    local rootPart = character:FindFirstChild("HumanoidRootPart")
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    if not rootPart or not humanoid then return end
+    
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "ESP_Highlight"
+    highlight.Adornee = character
+    highlight.FillColor = Color3.fromRGB(255, 0, 0)
+    highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+    highlight.FillTransparency = 0.5
+    highlight.OutlineTransparency = 0
+    highlight.Parent = character
+    
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "ESP_Billboard"
+    billboard.Adornee = rootPart
+    billboard.Size = UDim2.new(0, 200, 0, 50)
+    billboard.StudsOffset = Vector3.new(0, 3, 0)
+    billboard.AlwaysOnTop = true
+    billboard.Parent = getProtectedGui()
+    
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, 0, 1, 0)
+    frame.BackgroundTransparency = 0.5
+    frame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    frame.BorderSizePixel = 0
+    frame.Parent = billboard
+    
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 4)
+    corner.Parent = frame
+    
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.Size = UDim2.new(1, 0, 0.5, 0)
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.Text = player.Name
+    nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    nameLabel.TextStrokeTransparency = 0.5
+    nameLabel.TextSize = 14
+    nameLabel.Font = Enum.Font.SourceSansBold
+    nameLabel.Parent = frame
+    
+    local distLabel = Instance.new("TextLabel")
+    distLabel.Size = UDim2.new(1, 0, 0.5, 0)
+    distLabel.Position = UDim2.new(0, 0, 0.5, 0)
+    distLabel.BackgroundTransparency = 1
+    distLabel.Text = "0m"
+    distLabel.TextColor3 = Color3.fromRGB(255, 255, 0)
+    distLabel.TextStrokeTransparency = 0.5
+    distLabel.TextSize = 12
+    distLabel.Font = Enum.Font.SourceSans
+    distLabel.Parent = frame
+    
+    self.espObjects[player] = {
+        highlight = highlight,
+        billboard = billboard,
+        nameLabel = nameLabel,
+        distLabel = distLabel,
+        rootPart = rootPart,
+        humanoid = humanoid
+    }
+end
+
+function ESPAdapter:removeESP(player)
+    local data = self.espObjects[player]
+    if data then
+        if data.highlight then pcall(function() data.highlight:Destroy() end) end
+        if data.billboard then pcall(function() data.billboard:Destroy() end) end
+        self.espObjects[player] = nil
+    end
+end
+
+function ESPAdapter:updateESP()
+    if not RootPart or not RootPart.Parent then return end
+    
+    for player, data in pairs(self.espObjects) do
+        pcall(function()
+            if player and player.Parent and data.rootPart and data.rootPart.Parent then
+                local distance = (RootPart.Position - data.rootPart.Position).Magnitude
+                
+                if distance <= self.maxDistance then
+                    data.billboard.Enabled = true
+                    data.highlight.Enabled = true
+                    data.distLabel.Text = string.format("%dm", math.floor(distance))
+                else
+                    data.billboard.Enabled = false
+                    data.highlight.Enabled = false
+                end
+            else
+                self:removeESP(player)
+            end
+        end)
+    end
+end
+
+function ESPAdapter:enable()
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character then
+            self:createESP(player)
+        end
+    end
+    
+    self.connections.playerAdded = Players.PlayerAdded:Connect(function(player)
+        player.CharacterAdded:Connect(function()
+            task.wait(1)
+            if self.enabled then self:createESP(player) end
+        end)
+    end)
+    
+    self.updateConnection = RunService.RenderStepped:Connect(function()
+        self:updateESP()
+    end)
+    
+    log("ESP", "✓ Enabled")
+    notify("ESP", "Enabled", 2)
+end
+
+function ESPAdapter:disable()
+    for _, conn in pairs(self.connections) do conn:Disconnect() end
+    self.connections = {}
+    
+    if self.updateConnection then
+        self.updateConnection:Disconnect()
+        self.updateConnection = nil
+    end
+    
+    for player, _ in pairs(self.espObjects) do
+        self:removeESP(player)
+    end
+    
+    log("ESP", "✗ Disabled")
+    notify("ESP", "Disabled", 2)
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- FLY ADAPTER
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local FlyAdapter = setmetatable({}, {__index = Capability})
+FlyAdapter.__index = FlyAdapter
+
+function FlyAdapter.new()
+    local self = setmetatable(Capability.new("Fly"), FlyAdapter)
+    self.bodyVelocity = nil
+    self.bodyGyro = nil
+    self.connection = nil
+    self.speed = 50
+    return self
+end
+
+function FlyAdapter:enable()
+    self.bodyVelocity = Instance.new("BodyVelocity")
+    self.bodyVelocity.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+    self.bodyVelocity.Velocity = Vector3.new(0, 0, 0)
+    self.bodyVelocity.Parent = RootPart
+    
+    self.bodyGyro = Instance.new("BodyGyro")
+    self.bodyGyro.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+    self.bodyGyro.P = 1000
+    self.bodyGyro.Parent = RootPart
+    
+    self.connection = RunService.RenderStepped:Connect(function()
+        local cam = Camera.CFrame
+        local moveVector = Vector3.new(0, 0, 0)
+        
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then
+            moveVector = moveVector + (cam.LookVector * self.speed)
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then
+            moveVector = moveVector - (cam.LookVector * self.speed)
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then
+            moveVector = moveVector - (cam.RightVector * self.speed)
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then
+            moveVector = moveVector + (cam.RightVector * self.speed)
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+            moveVector = moveVector + (Vector3.new(0, 1, 0) * self.speed)
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+            moveVector = moveVector - (Vector3.new(0, 1, 0) * self.speed)
+        end
+        
+        self.bodyVelocity.Velocity = moveVector
+        self.bodyGyro.CFrame = cam
+    end)
+    
+    log("Fly", "✓ Enabled")
+    notify("Fly", "Enabled - Use WASD + Space/Shift", 2)
+end
+
+function FlyAdapter:disable()
+    if self.connection then
+        self.connection:Disconnect()
+        self.connection = nil
+    end
+    
+    if self.bodyVelocity then self.bodyVelocity:Destroy() end
+    if self.bodyGyro then self.bodyGyro:Destroy() end
+    
+    log("Fly", "✗ Disabled")
+    notify("Fly", "Disabled", 2)
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- SHRINK ADAPTER
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local ShrinkAdapter = setmetatable({}, {__index = Capability})
+ShrinkAdapter.__index = ShrinkAdapter
+
+function ShrinkAdapter.new()
+    local self = setmetatable(Capability.new("Shrink"), ShrinkAdapter)
+    self.originalSizes = {}
+    self.scale = 0.5
+    return self
+end
+
+function ShrinkAdapter:enable()
+    for _, part in pairs(Character:GetDescendants()) do
+        if part:IsA("BasePart") or part:IsA("MeshPart") then
+            self.originalSizes[part] = part.Size
+            part.Size = part.Size * self.scale
+        elseif part:IsA("Humanoid") then
+            part.HipHeight = part.HipHeight * self.scale
+        end
+    end
+    
+    log("Shrink", "✓ Enabled")
+    notify("Shrink", "Enabled - Character 50% smaller", 2)
+end
+
+function ShrinkAdapter:disable()
+    for part, size in pairs(self.originalSizes) do
+        if part and part.Parent then
+            part.Size = size
+        end
+    end
+    
+    if Humanoid then
+        Humanoid.HipHeight = 0
+    end
+    
+    self.originalSizes = {}
+    
+    log("Shrink", "✗ Disabled")
+    notify("Shrink", "Disabled", 2)
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- SPEED ADAPTER
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local SpeedAdapter = setmetatable({}, {__index = Capability})
+SpeedAdapter.__index = SpeedAdapter
+
+function SpeedAdapter.new()
+    local self = setmetatable(Capability.new("Speed"), SpeedAdapter)
+    self.originalSpeed = 16
+    self.speedMultiplier = 2
+    return self
+end
+
+function SpeedAdapter:enable()
+    self.originalSpeed = Humanoid.WalkSpeed
+    Humanoid.WalkSpeed = self.originalSpeed * self.speedMultiplier
+    
+    log("Speed", "✓ Enabled")
+    notify("Speed", string.format("Enabled - %dx speed", self.speedMultiplier), 2)
+end
+
+function SpeedAdapter:disable()
+    Humanoid.WalkSpeed = self.originalSpeed
+    
+    log("Speed", "✗ Disabled")
+    notify("Speed", "Disabled", 2)
+end
+
+function SpeedAdapter:setMultiplier(value)
+    self.speedMultiplier = value
+    if self.enabled then
+        Humanoid.WalkSpeed = self.originalSpeed * self.speedMultiplier
+    end
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- AIMBOT ADAPTER
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local AimbotAdapter = setmetatable({}, {__index = Capability})
+AimbotAdapter.__index = AimbotAdapter
+
+function AimbotAdapter.new()
+    local self = setmetatable(Capability.new("Aimbot"), AimbotAdapter)
+    self.connection = nil
+    self.lockedTarget = nil
+    self.isRightClickHeld = false
+    return self
+end
+
+function AimbotAdapter:getClosestPlayer()
+    local closestPlayer = nil
+    local shortestDistance = math.huge
+    
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character then
+            local head = player.Character:FindFirstChild("Head")
+            if head then
+                local screenPos, onScreen = Camera:WorldToViewportPoint(head.Position)
+                if onScreen then
+                    local mousePos = Vector2.new(Mouse.X, Mouse.Y)
+                    local targetPos = Vector2.new(screenPos.X, screenPos.Y)
+                    local distance = (mousePos - targetPos).Magnitude
+                    
+                    if distance < shortestDistance then
+                        shortestDistance = distance
+                        closestPlayer = player
+                    end
+                end
+            end
+        end
+    end
+    
+    return closestPlayer
+end
+
+function AimbotAdapter:enable()
+    UserInputService.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton2 then
+            self.isRightClickHeld = true
+            if not self.lockedTarget then
+                self.lockedTarget = self:getClosestPlayer()
+                if self.lockedTarget then
+                    notify("Aimbot", "Locked onto " .. self.lockedTarget.Name, 1)
+                end
+            end
+        end
+    end)
+    
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton2 then
+            self.isRightClickHeld = false
+            if self.lockedTarget then
+                notify("Aimbot", "Unlocked from " .. self.lockedTarget.Name, 1)
+                self.lockedTarget = nil
+            end
+        end
+    end)
+    
+    self.connection = RunService.RenderStepped:Connect(function()
+        if self.isRightClickHeld and self.lockedTarget then
+            local target = self.lockedTarget
+            if target and target.Character then
+                local head = target.Character:FindFirstChild("Head")
+                if head then
+                    Camera.CFrame = CFrame.new(Camera.CFrame.Position, head.Position)
+                else
+                    self.lockedTarget = nil
+                end
+            else
+                self.lockedTarget = nil
+            end
+        end
+    end)
+    
+    log("Aimbot", "✓ Enabled")
+    notify("Aimbot", "Enabled - Hold Right Click to lock", 2)
+end
+
+function AimbotAdapter:disable()
+    if self.connection then
+        self.connection:Disconnect()
+        self.connection = nil
+    end
+    
+    self.lockedTarget = nil
+    self.isRightClickHeld = false
+    
+    log("Aimbot", "✗ Disabled")
+    notify("Aimbot", "Disabled", 2)
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- STATE STORE
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local StateStore = {}
+StateStore.__index = StateStore
+
+function StateStore.new()
+    local self = setmetatable({}, StateStore)
+    self.capabilities = {}
+    self.callbacks = {}
+    return self
+end
+
+function StateStore:register(capability)
+    self.capabilities[capability.name] = capability
+end
+
+function StateStore:toggle(name)
+    local cap = self.capabilities[name]
+    if not cap then return false end
+    
+    local success = cap:toggle()
+    if success then
+        self:notifyChange(name, cap:status())
+    end
+    return success
+end
+
+function StateStore:disableAll()
+    for name, cap in pairs(self.capabilities) do
+        if cap:status() then
+            cap:disable()
+            cap.enabled = false
+            self:notifyChange(name, false)
+        end
+    end
+    notify("PANIC", "All features disabled", 3)
+end
+
+function StateStore:onChange(callback)
+    table.insert(self.callbacks, callback)
+end
+
+function StateStore:notifyChange(name, enabled)
+    for _, callback in pairs(self.callbacks) do
+        pcall(callback, name, enabled)
+    end
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- UI SYSTEM
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local function createUI(stateStore)
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "TogglesXenoUI"
+    screenGui.ResetOnSpawn = false
+    screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    screenGui.Parent = getProtectedGui()
+    
+    local mainFrame = Instance.new("Frame")
+    mainFrame.Name = "MainFrame"
+    mainFrame.Size = UDim2.new(0, 360, 0, 480)
+    mainFrame.Position = UDim2.new(0.5, -180, 0.3, 0)
+    mainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+    mainFrame.BorderSizePixel = 0
+    mainFrame.Active = true
+    mainFrame.Draggable = true
+    mainFrame.Parent = screenGui
+    
+    local mainCorner = Instance.new("UICorner")
+    mainCorner.CornerRadius = UDim.new(0, 10)
+    mainCorner.Parent = mainFrame
+    
+    local gradient = Instance.new("UIGradient")
+    gradient.Color = ColorSequence.new{
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(30, 30, 30)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(20, 20, 20))
+    }
+    gradient.Rotation = 45
+    gradient.Parent = mainFrame
+    
+    local titleBar = Instance.new("Frame")
+    titleBar.Name = "TitleBar"
+    titleBar.Size = UDim2.new(1, 0, 0, 45)
+    titleBar.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    titleBar.BorderSizePixel = 0
+    titleBar.Parent = mainFrame
+    
+    local titleCorner = Instance.new("UICorner")
+    titleCorner.CornerRadius = UDim.new(0, 10)
+    titleCorner.Parent = titleBar
+    
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -20, 1, 0)
+    title.Position = UDim2.new(0, 10, 0, 0)
+    title.BackgroundTransparency = 1
+    title.Text = "⚡Nixer⚡"
+    title.TextColor3 = Color3.fromRGB(255, 255, 255)
+    title.TextSize = 20
+    title.Font = Enum.Font.GothamBold
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = titleBar
+    
+    local badge = Instance.new("TextLabel")
+    badge.Size = UDim2.new(0, 60, 0, 20)
+    badge.Position = UDim2.new(1, -70, 0.5, -10)
+    badge.BackgroundColor3 = Color3.fromRGB(138, 43, 226)
+    badge.Text = "XENO"
+    badge.TextColor3 = Color3.fromRGB(255, 255, 255)
+    badge.TextSize = 12
+    badge.Font = Enum.Font.GothamBold
+    badge.Parent = titleBar
+    
+    local badgeCorner = Instance.new("UICorner")
+    badgeCorner.CornerRadius = UDim.new(0, 4)
+    badgeCorner.Parent = badge
+    
+    local container = Instance.new("ScrollingFrame")
+    container.Name = "Container"
+    container.Size = UDim2.new(1, -30, 1, -110)
+    container.Position = UDim2.new(0, 15, 0, 60)
+    container.BackgroundTransparency = 1
+    container.BorderSizePixel = 0
+    container.ScrollBarThickness = 4
+    container.CanvasSize = UDim2.new(0, 0, 0, 400)
+    container.Parent = mainFrame
+    
+    local listLayout = Instance.new("UIListLayout")
+    listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    listLayout.Padding = UDim.new(0, 10)
+    listLayout.Parent = container
+    
+    local toggleButtons = {}
+    
+    local capabilities = {
+        {name = "Invisibility", icon = "👻", key = "F1"},
+        {name = "Noclip", icon = "🚶", key = "F2"},
+        {name = "Godmode", icon = "🛡️", key = "F3"},
+        {name = "ESP", icon = "👁️", key = "F4"},
+        {name = "Fly", icon = "✈️", key = "F5"},
+        {name = "Shrink", icon = "📏", key = "F6"},
+        {name = "Speed", icon = "⚡", key = "F7"},
+        {name = "Aimbot", icon = "🎯", key = "F8"}
+    }
+    
+    for i, cap in ipairs(capabilities) do
+        local row = Instance.new("Frame")
+        row.Name = cap.name .. "Row"
+        row.Size = UDim2.new(1, 0, 0, 38)
+        row.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+        row.BorderSizePixel = 0
+        row.LayoutOrder = i
+        row.Parent = container
+        
+        local rowCorner = Instance.new("UICorner")
+        rowCorner.CornerRadius = UDim.new(0, 6)
+        rowCorner.Parent = row
+        
+        local icon = Instance.new("TextLabel")
+        icon.Size = UDim2.new(0, 30, 1, 0)
+        icon.Position = UDim2.new(0, 5, 0, 0)
+        icon.BackgroundTransparency = 1
+        icon.Text = cap.icon
+        icon.TextSize = 18
+        icon.Parent = row
+        
+        local label = Instance.new("TextLabel")
+        label.Size = UDim2.new(0.4, -40, 1, 0)
+        label.Position = UDim2.new(0, 40, 0, 0)
+        label.BackgroundTransparency = 1
+        label.Text = cap.name
+        label.TextColor3 = Color3.fromRGB(200, 200, 200)
+        label.TextSize = 14
+        label.Font = Enum.Font.Gotham
+        label.TextXAlignment = Enum.TextXAlignment.Left
+        label.Parent = row
+        
+        local keybind = Instance.new("TextLabel")
+        keybind.Size = UDim2.new(0, 30, 0, 18)
+        keybind.Position = UDim2.new(0, 150, 0.5, -9)
+        keybind.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+        keybind.Text = cap.key
+        keybind.TextColor3 = Color3.fromRGB(150, 150, 150)
+        keybind.TextSize = 10
+        keybind.Font = Enum.Font.GothamBold
+        keybind.Parent = row
+        
+        local keybindCorner = Instance.new("UICorner")
+        keybindCorner.CornerRadius = UDim.new(0, 3)
+        keybindCorner.Parent = keybind
+        
+        local button = Instance.new("TextButton")
+        button.Name = "Button"
+        button.Size = UDim2.new(0, 75, 0, 30)
+        button.Position = UDim2.new(1, -80, 0.5, -15)
+        button.BackgroundColor3 = Color3.fromRGB(108, 117, 125)
+        button.Text = "OFF"
+        button.TextColor3 = Color3.fromRGB(255, 255, 255)
+        button.TextSize = 12
+        button.Font = Enum.Font.GothamBold
+        button.AutoButtonColor = false
+        button.Parent = row
+        
+        local buttonCorner = Instance.new("UICorner")
+        buttonCorner.CornerRadius = UDim.new(0, 6)
+        buttonCorner.Parent = button
+        
+        toggleButtons[cap.name] = button
+        
+        button.MouseButton1Click:Connect(function()
+            TweenService:Create(button, TweenInfo.new(0.1), {Size = UDim2.new(0, 70, 0, 28)}):Play()
+            task.wait(0.1)
+            TweenService:Create(button, TweenInfo.new(0.1), {Size = UDim2.new(0, 75, 0, 30)}):Play()
+            stateStore:toggle(cap.name)
+        end)
+        
+        button.MouseEnter:Connect(function()
+            TweenService:Create(button, TweenInfo.new(0.2), {
+                BackgroundColor3 = button.BackgroundColor3:Lerp(Color3.fromRGB(255, 255, 255), 0.1)
+            }):Play()
+        end)
+        
+        button.MouseLeave:Connect(function()
+            local targetColor = stateStore.capabilities[cap.name] and stateStore.capabilities[cap.name].enabled and 
+                Color3.fromRGB(40, 167, 69) or Color3.fromRGB(108, 117, 125)
+            TweenService:Create(button, TweenInfo.new(0.2), {
+                BackgroundColor3 = targetColor
+            }):Play()
+        end)
+    end
+    
+    -- Speed slider
+    local speedFrame = Instance.new("Frame")
+    speedFrame.Name = "SpeedFrame"
+    speedFrame.Size = UDim2.new(1, 0, 0, 50)
+    speedFrame.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+    speedFrame.BorderSizePixel = 0
+    speedFrame.LayoutOrder = 9
+    speedFrame.Parent = container
+    
+    local speedCorner = Instance.new("UICorner")
+    speedCorner.CornerRadius = UDim.new(0, 6)
+    speedCorner.Parent = speedFrame
+    
+    local speedLabel = Instance.new("TextLabel")
+    speedLabel.Size = UDim2.new(0.5, 0, 0, 20)
+    speedLabel.Position = UDim2.new(0, 10, 0, 5)
+    speedLabel.BackgroundTransparency = 1
+    speedLabel.Text = "Speed Multiplier: 2x"
+    speedLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+    speedLabel.TextSize = 12
+    speedLabel.Font = Enum.Font.Gotham
+    speedLabel.TextXAlignment = Enum.TextXAlignment.Left
+    speedLabel.Parent = speedFrame
+    
+    local speedSlider = Instance.new("Frame")
+    speedSlider.Size = UDim2.new(1, -20, 0, 6)
+    speedSlider.Position = UDim2.new(0, 10, 0, 32)
+    speedSlider.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+    speedSlider.BorderSizePixel = 0
+    speedSlider.Parent = speedFrame
+    
+    local sliderCorner = Instance.new("UICorner")
+    sliderCorner.CornerRadius = UDim.new(1, 0)
+    sliderCorner.Parent = speedSlider
+    
+    local speedFill = Instance.new("Frame")
+    speedFill.Size = UDim2.new(0.25, 0, 1, 0)
+    speedFill.BackgroundColor3 = Color3.fromRGB(0, 123, 255)
+    speedFill.BorderSizePixel = 0
+    speedFill.Parent = speedSlider
+    
+    local fillCorner = Instance.new("UICorner")
+    fillCorner.CornerRadius = UDim.new(1, 0)
+    fillCorner.Parent = speedFill
+    
+    local speedButton = Instance.new("TextButton")
+    speedButton.Size = UDim2.new(0, 20, 0, 20)
+    speedButton.Position = UDim2.new(0.25, -10, 0.5, -10)
+    speedButton.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+    speedButton.Text = ""
+    speedButton.BorderSizePixel = 0
+    speedButton.Parent = speedSlider
+    
+    local buttonCircle = Instance.new("UICorner")
+    buttonCircle.CornerRadius = UDim.new(1, 0)
+    buttonCircle.Parent = speedButton
+    
+    local dragging = false
+    speedButton.MouseButton1Down:Connect(function()
+        dragging = true
+    end)
+    
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = false
+        end
+    end)
+    
+    RunService.RenderStepped:Connect(function()
+        if dragging then
+            local mousePos = UserInputService:GetMouseLocation()
+            local sliderPos = speedSlider.AbsolutePosition
+            local sliderSize = speedSlider.AbsoluteSize
+            
+            local relativeX = math.clamp(mousePos.X - sliderPos.X, 0, sliderSize.X)
+            local percentage = relativeX / sliderSize.X
+            
+            speedFill.Size = UDim2.new(percentage, 0, 1, 0)
+            speedButton.Position = UDim2.new(percentage, -10, 0.5, -10)
+            
+            local multiplier = math.floor(1 + (percentage * 9))
+            speedLabel.Text = string.format("Speed Multiplier: %dx", multiplier)
+            
+            local speedCap = stateStore.capabilities["Speed"]
+            if speedCap then
+                speedCap:setMultiplier(multiplier)
+            end
+        end
+    end)
+    
+    container.CanvasSize = UDim2.new(0, 0, 0, listLayout.AbsoluteContentSize.Y + 20)
+    listLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+        container.CanvasSize = UDim2.new(0, 0, 0, listLayout.AbsoluteContentSize.Y + 20)
+    end)
+    
+    local controlsFrame = Instance.new("Frame")
+    controlsFrame.Name = "Controls"
+    controlsFrame.Size = UDim2.new(1, -30, 0, 40)
+    controlsFrame.Position = UDim2.new(0, 15, 1, -50)
+    controlsFrame.BackgroundTransparency = 1
+    controlsFrame.Parent = mainFrame
+    
+    local controlsLayout = Instance.new("UIListLayout")
+    controlsLayout.FillDirection = Enum.FillDirection.Horizontal
+    controlsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    controlsLayout.Padding = UDim.new(0, 10)
+    controlsLayout.Parent = controlsFrame
+    
+    local disableAllBtn = Instance.new("TextButton")
+    disableAllBtn.Size = UDim2.new(0, 105, 0, 35)
+    disableAllBtn.BackgroundColor3 = Color3.fromRGB(220, 53, 69)
+    disableAllBtn.Text = "🚨 Disable All"
+    disableAllBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    disableAllBtn.TextSize = 12
+    disableAllBtn.Font = Enum.Font.GothamBold
+    disableAllBtn.AutoButtonColor = false
+    disableAllBtn.Parent = controlsFrame
+    
+    local disableCorner = Instance.new("UICorner")
+    disableCorner.CornerRadius = UDim.new(0, 6)
+    disableCorner.Parent = disableAllBtn
+    
+    disableAllBtn.MouseButton1Click:Connect(function()
+        stateStore:disableAll()
+    end)
+    
+    local closeBtn = Instance.new("TextButton")
+    closeBtn.Size = UDim2.new(0, 85, 0, 35)
+    closeBtn.BackgroundColor3 = Color3.fromRGB(108, 117, 125)
+    closeBtn.Text = "✖ Close"
+    closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    closeBtn.TextSize = 12
+    closeBtn.Font = Enum.Font.GothamBold
+    closeBtn.AutoButtonColor = false
+    closeBtn.Parent = controlsFrame
+    
+    local closeCorner = Instance.new("UICorner")
+    closeCorner.CornerRadius = UDim.new(0, 6)
+    closeCorner.Parent = closeBtn
+    
+    closeBtn.MouseButton1Click:Connect(function()
+        stateStore:disableAll()
+        screenGui:Destroy()
+    end)
+    
+    stateStore:onChange(function(name, enabled)
+        local button = toggleButtons[name]
+        if button then
+            button.Text = enabled and "ON" or "OFF"
+            local targetColor = enabled and Color3.fromRGB(40, 167, 69) or Color3.fromRGB(108, 117, 125)
+            TweenService:Create(button, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                BackgroundColor3 = targetColor
+            }):Play()
+        end
+    end)
+    
+    return screenGui
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- KEYBINDS
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local function setupKeybinds(stateStore)
+    local keybinds = {
+        [Enum.KeyCode.F1] = "Invisibility",
+        [Enum.KeyCode.F2] = "Noclip",
+        [Enum.KeyCode.F3] = "Godmode",
+        [Enum.KeyCode.F4] = "ESP",
+        [Enum.KeyCode.F5] = "Fly",
+        [Enum.KeyCode.F6] = "Shrink",
+        [Enum.KeyCode.F7] = "Speed",
+        [Enum.KeyCode.F8] = "Aimbot",
+        [Enum.KeyCode.F12] = "PANIC"
+    }
+    
+    UserInputService.InputBegan:Connect(function(input, gameProcessed)
+        if gameProcessed then return end
+        
+        local action = keybinds[input.KeyCode]
+        if action then
+            if action == "PANIC" then
+                stateStore:disableAll()
+            else
+                stateStore:toggle(action)
+            end
+        end
+    end)
+end
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- INITIALIZATION
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local function initialize()
+    log("System", "═══════════════════════════════════════════════════════")
+    log("System", "TOGGLES - Universal Modular Scripting Toolkit")
+    log("System", "═══════════════════════════════════════════════════════")
+    
+    local stateStore = StateStore.new()
+    
+    stateStore:register(InvisibilityAdapter.new())
+    stateStore:register(NoclipAdapter.new())
+    stateStore:register(GodmodeAdapter.new())
+    stateStore:register(ESPAdapter.new())
+    stateStore:register(FlyAdapter.new())
+    stateStore:register(ShrinkAdapter.new())
+    stateStore:register(SpeedAdapter.new())
+    stateStore:register(AimbotAdapter.new())
+    
+    local gui = createUI(stateStore)
+    setupKeybinds(stateStore)
+    
+    log("System", "✓ Initialization complete")
+    notify("TOGGLES", "Ready! F1-F8 or click buttons", 3)
+    
+    gui.Destroying:Connect(function()
+        stateStore:disableAll()
+    end)
+end
+
+task.spawn(function()
+    local success, err = pcall(initialize)
+    if not success then
+        warn("TOGGLES failed: " .. tostring(err))
+        notify("Error", "Failed to load", 5)
+    end
+end)
